@@ -1,0 +1,43 @@
+.actlog-page { display:flex; flex-direction:column; gap:16px; }
+
+.actlog-header { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+.actlog-header__title { font-size:20px; font-weight:700; color:#0f172a; letter-spacing:-.5px; }
+.actlog-header__sub   { font-size:13px; color:#4b5563; margin-top:2px; }
+
+.actlog-summary { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+
+.actlog-scard { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:16px; transition:box-shadow .15s; }
+.actlog-scard:hover { box-shadow:0 4px 16px rgba(0,0,0,.07); }
+.actlog-scard__label { font-size:11px; color:#4b5563; font-weight:500; margin-bottom:6px; }
+.actlog-scard__val   { font-size:32px; font-weight:800; letter-spacing:-1px; }
+
+.actlog-card { background:#fff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden; }
+
+.actlog-toolbar { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #f1f5f9; gap:10px; flex-wrap:wrap; }
+
+.actlog-tabs { display:flex; gap:6px; }
+.actlog-tab { font-size:12px; font-weight:500; padding:5px 14px; border-radius:20px; border:1px solid #e2e8f0; background:transparent; color:#374151; cursor:pointer; transition:all .12s; font-family:inherit; }
+.actlog-tab:hover { background:#f8fafc; }
+.actlog-tab--all.actlog-tab--active { background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; }
+.actlog-tab--in.actlog-tab--active  { background:#f0fdf4; color:#16a34a; border-color:#bbf7d0; }
+.actlog-tab--out.actlog-tab--active { background:#fef2f2; color:#dc2626; border-color:#fecaca; }
+
+.actlog-count { font-size:11px; color:#6b7280; }
+
+.actlog-empty { padding:3rem; text-align:center; font-size:13px; color:#6b7280; }
+
+.actlog-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.actlog-table th { font-size:10px; font-weight:700; color:#4b5563; text-align:left; padding:10px 16px; border-bottom:1px solid #e2e8f0; text-transform:uppercase; letter-spacing:.05em; background:#fafafa; }
+.actlog-table td { font-size:12px; color:#1e293b; padding:12px 16px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
+.actlog-table tr:last-child td { border-bottom:none; }
+
+.actlog-row:hover td { background:#f8fafc; }
+.actlog-row--in  td:first-child { border-left:3px solid #22c55e; }
+.actlog-row--out td:first-child { border-left:3px solid #ef4444; }
+
+.actlog-time  { color:#4b5563; font-size:11px; font-family:'Consolas','Monaco',monospace; }
+.actlog-event { color:#0f172a; font-weight:500; }
+
+.actlog-badge { display:inline-block; font-size:10px; font-weight:700; padding:3px 10px; border-radius:20px; }
+.actlog-badge--in  { background:#dcfce7; color:#15803d; }
+.actlog-badge--out { background:#fee2e2; color:#b91c1c; }
