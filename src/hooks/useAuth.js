@@ -1,47 +1,86 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "../lib/supabase";
 
-const VALID_USERS = [
-  { username: "admin", password: "nbsc2025", role: "Admin" },
-  { username: "staff", password: "nbsc1234", role: "Staff" },
-];
+// ── Helpers ───────────────────────────────────────────────────
+function pad(n) { return String(n).padStart(2, "0"); }
+function nowStr() {
+  const d = new Date();
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
 
+// ── useAuth hook ──────────────────────────────────────────────
 export default function useAuth() {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem("user");
-    return saved ? JSON.parse(saved) : null;
-  });
-
+  const [user,        setUser]        = useState(null);
+  const [loading,     setLoading]     = useState(true); // true while checking session
   const [activityLog, setActivityLog] = useState([]);
 
-  function timestamp() {
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, "0");
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  }
+  // ── On mount: check if already logged in ──────────────────
+  useEffect(() => {
+    // Get current session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
 
-  function login(username) {
-    const found = VALID_USERS.find((u) => u.username === username);
-    const role  = found?.role ?? "Staff";
-    const userData = { username, role };
+    // Listen for auth state changes (login, logout, token refresh)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUser(session?.user ?? null);
+        setLoading(false);
+      }
+    );
 
-    localStorage.setItem("user", JSON.stringify(userData));
-    setUser(userData);
+    return () => subscription.unsubscribe();
+  }, []);
 
+  // ── Login with Supabase Auth ──────────────────────────────
+  async function login(email, password) {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error) {
+      // Return the error message so LoginPage can display it
+      return { error: error.message };
+    }
+
+    // Log to activity_log table in Supabase
+    const ts = nowStr();
+    await supabase.from("activity_log").insert({
+      time:  ts,
+      event: `${data.user.email} logged in`,
+      type:  "in",
+    });
+
+    // Also update local activity log state
     setActivityLog((prev) => [
-      { time: timestamp(), event: `${username} logged in`, type: "in" },
+      { time: ts, event: `${data.user.email} logged in`, type: "in" },
       ...prev,
     ]);
+
+    return { error: null };
   }
 
-  function logout() {
+  // ── Logout ────────────────────────────────────────────────
+  async function logout() {
+    const ts    = nowStr();
+    const email = user?.email ?? "admin";
+
+    // Log logout to Supabase before signing out
+    await supabase.from("activity_log").insert({
+      time:  ts,
+      event: `${email} logged out`,
+      type:  "out",
+    });
+
     setActivityLog((prev) => [
-      { time: timestamp(), event: `${user?.username ?? "user"} logged out`, type: "out" },
+      { time: ts, event: `${email} logged out`, type: "out" },
       ...prev,
     ]);
 
-    localStorage.removeItem("user");
-    setUser(null);
+    await supabase.auth.signOut();
   }
 
-  return { user, login, logout, activityLog };
+  return { user, loading, login, logout, activityLog };
 }

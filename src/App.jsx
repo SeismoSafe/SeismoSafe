@@ -8,24 +8,32 @@ import ActivityLog from "./pages/ActivityLog";
 import useAuth from "./hooks/useAuth";
 import "./index.css";
 
-// ── Login page ──────────────────────────────────────────────
+// ── Login page ────────────────────────────────────────────────
 function LoginPage({ onLogin }) {
-  const [adminId, setAdminId] = useState("");
-  const [password, setPassword] = useState("");
+  const [adminId,      setAdminId]      = useState("");
+  const [password,     setPassword]     = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+  const [error,        setError]        = useState("");
+  const [submitting,   setSubmitting]   = useState(false);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     if (!adminId || !password) {
       setError("Please enter your Admin ID and password.");
       return;
     }
-    if (adminId === "admin" && password === "nbsc2025") {
-      onLogin(adminId);
-    } else {
+
+    setSubmitting(true);
+    setError("");
+
+    // Convert admin ID number to email format for Supabase
+    const email = `${adminId}@nbsc.edu.ph`;
+    const result = await onLogin(email, password);
+    if (result?.error) {
       setError("Invalid Admin ID or password.");
     }
+
+    setSubmitting(false);
   }
 
   return (
@@ -54,6 +62,7 @@ function LoginPage({ onLogin }) {
               value={adminId}
               onChange={(e) => { setAdminId(e.target.value); setError(""); }}
               autoComplete="username"
+              disabled={submitting}
             />
           </div>
 
@@ -67,6 +76,7 @@ function LoginPage({ onLogin }) {
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setError(""); }}
                 autoComplete="current-password"
+                disabled={submitting}
               />
               <button
                 type="button"
@@ -91,34 +101,65 @@ function LoginPage({ onLogin }) {
           </div>
 
           {error && <p className="login-error">{error}</p>}
-          <button className="login-btn" type="submit">Login</button>
+
+          <button className="login-btn" type="submit" disabled={submitting}>
+            {submitting ? "Signing in..." : "Login"}
+          </button>
         </form>
       </div>
     </div>
   );
 }
 
-// ── Page map ──────────────────────────────────────────────────
+// ── Loading screen ────────────────────────────────────────────
+function LoadingScreen() {
+  return (
+    <div style={{
+      width: "100%", height: "100vh",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      background: "linear-gradient(135deg, #0a1a3c 0%, #0e2a5c 30%, #1565c0 70%, #42a5f5 100%)",
+      flexDirection: "column", gap: "12px",
+    }}>
+      <div style={{
+        width: "36px", height: "36px", borderRadius: "50%",
+        border: "3px solid rgba(255,255,255,0.2)",
+        borderTop: "3px solid #fff",
+        animation: "spin 0.8s linear infinite",
+      }} />
+      <p style={{ color: "rgba(255,255,255,0.7)", fontSize: "13px" }}>Loading...</p>
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
+
+// ── Pages ─────────────────────────────────────────────────────
 const PAGES = {
   dashboard:   { label: "Dashboard",    component: Dashboard   },
   alerts:      { label: "Alerts",       component: Alerts      },
-  devices:     { label: "Device",      component: Devices     },
+  devices:     { label: "Device",       component: Devices     },
   activitylog: { label: "Activity Log", component: ActivityLog },
 };
 
-// ── App root ──────────────────────────────────────────────────
+// ── App ───────────────────────────────────────────────────────
 export default function App() {
-  const { user, login, logout, activityLog } = useAuth();
+  const { user, loading, login, logout, activityLog } = useAuth();
   const [activePage,  setActivePage]  = useState("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  if (!user) return <LoginPage onLogin={login} />;
+  if (loading) return <LoadingScreen />;
+  if (!user)   return <LoginPage onLogin={login} />;
 
   const PageComponent = PAGES[activePage]?.component ?? Dashboard;
 
   function handleNavigate(page) {
     setActivePage(page);
     if (window.innerWidth < 768) setSidebarOpen(false);
+  }
+
+  // ── Reset to dashboard on logout ──
+  async function handleLogout() {
+    setActivePage("dashboard");
+    await logout();
   }
 
   return (
@@ -128,7 +169,7 @@ export default function App() {
         activePage={activePage}
         onNavigate={handleNavigate}
         onToggle={() => setSidebarOpen((o) => !o)}
-        onLogout={logout}
+        onLogout={handleLogout}
         user={user}
         activityLog={activityLog}
       />

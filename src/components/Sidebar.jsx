@@ -66,8 +66,8 @@ export default function Sidebar({
         <div className="avatar">{user?.username?.[0]?.toUpperCase() ?? "A"}</div>
         {open && (
           <div className="sb-user">
-            <span className="sb-username">{user?.username ?? "admin"}</span>
-            <span className="sb-role">{user?.role ?? "Admin"}</span>
+            <span className="sb-username">{user?.user_metadata?.full_name ?? user?.email?.split("@")[0]}</span>
+            <span className="sb-role">Admin</span>
           </div>
         )}
         <button className="logout-btn" onClick={onLogout} title="Log out">
