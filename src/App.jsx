@@ -4,26 +4,27 @@ import TopBar from "./components/TopBar";
 import Dashboard from "./pages/Dashboard";
 import Alerts from "./pages/Alerts";
 import Devices from "./pages/Devices";
+import ActivityLog from "./pages/ActivityLog";
 import useAuth from "./hooks/useAuth";
 import "./index.css";
 
 // ── Login page ──────────────────────────────────────────────
 function LoginPage({ onLogin }) {
-  const [studentId, setStudentId] = useState("");
+  const [adminId, setAdminId] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
 
   function handleSubmit(e) {
     e.preventDefault();
-    if (!studentId || !password) {
+    if (!adminId || !password) {
       setError("Please enter your Admin ID and password.");
       return;
     }
-    if (studentId === "admin" && password === "nbsc2025") {
-      onLogin(studentId);
+    if (adminId === "admin" && password === "nbsc2025") {
+      onLogin(adminId);
     } else {
-      setError("Invalid Student ID or password.");
+      setError("Invalid Admin ID or password.");
     }
   }
 
@@ -35,13 +36,14 @@ function LoginPage({ onLogin }) {
       </div>
 
       <div className="login-card">
-       <div className="login-shield">
-  <img
-    src="/logo.png"
-    alt="Seismo-Safe Logo"
-    style={{ width: "100px", height: "50px", objectFit: "contain", mixBlendMode: "multiply" }}
-  />
-</div>
+        <div className="login-shield">
+          <img
+            src="/logo.png"
+            alt="Seismo-Safe Logo"
+            style={{ width: "100px", height: "50px", objectFit: "contain", mixBlendMode: "multiply" }}
+          />
+        </div>
+
         <form onSubmit={handleSubmit} className="login-form">
           <div className="field">
             <label className="field-label">Admin ID</label>
@@ -49,8 +51,8 @@ function LoginPage({ onLogin }) {
               className="field-input"
               type="text"
               placeholder="Enter your Admin ID"
-              value={studentId}
-              onChange={(e) => { setStudentId(e.target.value); setError(""); }}
+              value={adminId}
+              onChange={(e) => { setAdminId(e.target.value); setError(""); }}
               autoComplete="username"
             />
           </div>
@@ -89,7 +91,6 @@ function LoginPage({ onLogin }) {
           </div>
 
           {error && <p className="login-error">{error}</p>}
-
           <button className="login-btn" type="submit">Login</button>
         </form>
       </div>
@@ -97,39 +98,47 @@ function LoginPage({ onLogin }) {
   );
 }
 
-// ── Page map ─────────────────────────────────────────────────
+// ── Page map ──────────────────────────────────────────────────
 const PAGES = {
-  dashboard: { label: "Dashboard", component: Dashboard },
-  alerts:    { label: "Alerts",    component: Alerts    },
-  devices:   { label: "Devices",   component: Devices   },
+  dashboard:   { label: "Dashboard",    component: Dashboard   },
+  alerts:      { label: "Alerts",       component: Alerts      },
+  devices:     { label: "Device",      component: Devices     },
+  activitylog: { label: "Activity Log", component: ActivityLog },
 };
 
 // ── App root ──────────────────────────────────────────────────
 export default function App() {
   const { user, login, logout, activityLog } = useAuth();
-  const [activePage, setActivePage] = useState("dashboard");
+  const [activePage,  setActivePage]  = useState("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   if (!user) return <LoginPage onLogin={login} />;
 
   const PageComponent = PAGES[activePage]?.component ?? Dashboard;
 
+  function handleNavigate(page) {
+    setActivePage(page);
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }
+
   return (
     <div className="app-shell">
       <Sidebar
         open={sidebarOpen}
         activePage={activePage}
-        onNavigate={setActivePage}
+        onNavigate={handleNavigate}
         onToggle={() => setSidebarOpen((o) => !o)}
         onLogout={logout}
         user={user}
         activityLog={activityLog}
-        pages={PAGES}
       />
       <div className="app-main">
-        <TopBar title={PAGES[activePage]?.label ?? "Dashboard"} />
+        <TopBar
+          title={PAGES[activePage]?.label ?? "Dashboard"}
+          onToggleSidebar={() => setSidebarOpen((o) => !o)}
+        />
         <div className="app-content">
-          <PageComponent />
+          <PageComponent activityLog={activityLog} />
         </div>
       </div>
     </div>
