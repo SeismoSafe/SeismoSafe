@@ -4,49 +4,72 @@ import "./Alerts.css";
 
 const FILTERS = ["all", "strong", "mild", "normal"];
 
+// Shared query — module-level so it's never recreated
+async function loadAlerts() {
+  const { data, error } = await supabase
+    .from("seismic_events")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (error) throw error;
+  return data ?? [];
+}
+
 export default function Alerts() {
-  const [alerts,   setAlerts]   = useState([]);
-  const [filter,   setFilter]   = useState("all");
-  const [loading,  setLoading]  = useState(true);
-  const [error,    setError]    = useState(null);
+  const [alerts,  setAlerts]  = useState([]);
+  const [filter,  setFilter]  = useState("all");
+  const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState(null);
 
-  // ── Fetch from Supabase ───────────────────────────────────
-  useEffect(() => {
-    fetchAlerts();
-
-    // Real-time subscription — new events appear instantly
-    const channel = supabase
-      .channel("seismic_events_changes")
-      .on("postgres_changes", {
-        event:  "INSERT",
-        schema: "public",
-        table:  "seismic_events",
-      }, (payload) => {
-        setAlerts((prev) => [payload.new, ...prev]);
-      })
-      .subscribe();
-
-    return () => supabase.removeChannel(channel);
-  }, []);
-
+  // ── Manual refresh ────────────────────────────────────────
   async function fetchAlerts() {
     setLoading(true);
     setError(null);
-
-    const { data, error } = await supabase
-      .from("seismic_events")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(50);
-
-    if (error) {
+    try {
+      const data = await loadAlerts();
+      setAlerts(data);
+    } catch {
       setError("Failed to load alerts. Please try again.");
-    } else {
-      setAlerts(data ?? []);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ── Mount: initial fetch + realtime ───────────────────────
+  useEffect(() => {
+    let active = true;
+
+    async function init() {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await loadAlerts();
+        if (active) setAlerts(data);
+      } catch {
+        if (active) setError("Failed to load alerts. Please try again.");
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
-    setLoading(false);
-  }
+    init();
+
+    // Real-time: new events appear instantly
+    const channel = supabase
+      .channel("seismic_events_changes")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "seismic_events" },
+        (payload) => setAlerts((prev) => [payload.new, ...prev])
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, []); // ✅ runs once on mount
 
   // ── Filter ────────────────────────────────────────────────
   const filtered = filter === "all"
@@ -60,7 +83,8 @@ export default function Alerts() {
     normal: alerts.filter((a) => a.level === "normal").length,
   };
 
-  // ── Format date from created_at ───────────────────────────
+  // ── Date / time formatters ─────────────────────────────────
+  // Schema: created_at timestamptz — no separate `time` column
   function formatDate(ts) {
     const d    = new Date(ts);
     const now  = new Date();
@@ -111,17 +135,20 @@ export default function Alerts() {
             ))}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <span className="filter-count">{filtered.length} event{filtered.length !== 1 ? "s" : ""}</span>
+            <span className="filter-count">
+              {filtered.length} event{filtered.length !== 1 ? "s" : ""}
+            </span>
             <button className="refresh-btn" onClick={fetchAlerts} title="Refresh">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                   strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="23 4 23 10 17 10"/>
+                <polyline points="1 20 1 14 7 14"/>
                 <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
               </svg>
             </button>
           </div>
         </div>
 
-        {/* Loading */}
         {loading && (
           <div className="alerts-loading">
             <div className="spinner" />
@@ -129,19 +156,16 @@ export default function Alerts() {
           </div>
         )}
 
-        {/* Error */}
         {!loading && error && (
           <div className="alerts-error">{error}</div>
         )}
 
-        {/* Empty */}
         {!loading && !error && filtered.length === 0 && (
           <div className="alerts-empty">
             {filter === "all" ? "No seismic events recorded yet." : `No ${filter} events found.`}
           </div>
         )}
 
-        {/* Table */}
         {!loading && !error && filtered.length > 0 && (
           <table className="alerts-table">
             <thead>
@@ -157,12 +181,23 @@ export default function Alerts() {
             <tbody>
               {filtered.map((a) => (
                 <tr key={a.id} className={`arow arow--${a.level}`}>
+                  {/* created_at is the timestamp — no separate `time` column in schema */}
                   <td className="td-muted">{formatDate(a.created_at)}</td>
                   <td className="td-muted">{formatTime(a.created_at)}</td>
                   <td className="td-msg">{a.message}</td>
-                  <td className="td-muted">{a.intensity ? `${parseFloat(a.intensity).toFixed(3)}g` : "—"}</td>
-                  <td><span className={`badge badge--${a.level}`}>{a.level.charAt(0).toUpperCase() + a.level.slice(1)}</span></td>
-                  <td><span className={`buzzer buzzer--${a.buzzer ? "on" : "off"}`}>{a.buzzer ? "ON" : "OFF"}</span></td>
+                  <td className="td-muted">
+                    {a.intensity != null ? `${parseFloat(a.intensity).toFixed(3)}g` : "—"}
+                  </td>
+                  <td>
+                    <span className={`badge badge--${a.level}`}>
+                      {a.level.charAt(0).toUpperCase() + a.level.slice(1)}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`buzzer buzzer--${a.buzzer ? "on" : "off"}`}>
+                      {a.buzzer ? "ON" : "OFF"}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>

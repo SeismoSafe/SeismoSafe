@@ -6,6 +6,8 @@ import {
 import { supabase } from "../lib/supabase";
 import "./Dashboard.css";
 
+const DEVICE_ID = "NBSC-SA-001";
+
 // ── Helpers ───────────────────────────────────────────────────
 function pad(n) { return String(n).padStart(2, "0"); }
 function nowStr() {
@@ -18,7 +20,6 @@ function fmtUptime(s) {
   if (h > 0) return `${h}h ${pad(m % 60)}m`;
   return `${m}m ${pad(s % 60)}s`;
 }
-
 function getIntensity(x, y, z) { return Math.sqrt(x * x + y * y + z * z); }
 
 function playBeep() {
@@ -42,16 +43,18 @@ function playBeep() {
 // ── Export helpers ────────────────────────────────────────────
 function exportCSV(data) {
   const rows = ["Timestamp,X (m/s²),Y (m/s²),Z (m/s²),Intensity (g)"];
-  data.forEach((d) => rows.push(`${d.time},${d.x},${d.y},${d.z},${d.intensity ?? getIntensity(d.x, d.y, d.z).toFixed(3)}`));
+  data.forEach((d) =>
+    rows.push(`${d.time},${d.x},${d.y},${d.z},${d.intensity ?? getIntensity(d.x, d.y, d.z).toFixed(3)}`)
+  );
   const blob = new Blob([rows.join("\n")], { type: "text/csv" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `seismo-data-${nowStr().replace(/:/g,"-")}.csv`; a.click();
+  a.download = `seismo-data-${nowStr().replace(/:/g, "-")}.csv`; a.click();
 }
 
 function exportJSON(data) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `seismo-data-${nowStr().replace(/:/g,"-")}.json`; a.click();
+  a.download = `seismo-data-${nowStr().replace(/:/g, "-")}.json`; a.click();
 }
 
 // ── Stat card ─────────────────────────────────────────────────
@@ -88,55 +91,72 @@ function CustomTooltip({ active, payload, label }) {
 export default function Dashboard() {
   const [chartData,   setChartData]   = useState([]);
   const [latest,      setLatest]      = useState(null);
+  const [device,      setDevice]      = useState(null);
   const [status,      setStatus]      = useState("normal");
   const [alertTs,     setAlertTs]     = useState(null);
   const [uptime,      setUptime]      = useState(0);
   const [lastUpdated, setLastUpdated] = useState("--:--:--");
   const [eventLog,    setEventLog]    = useState([]);
   const [showExport,  setShowExport]  = useState(false);
-  const [deviceOnline,setDeviceOnline]= useState(false);
   const exportRef  = useRef(null);
   const prevStatus = useRef("normal");
 
   // ── Load initial data ──────────────────────────────────────
   useEffect(() => {
     async function loadInitialData() {
-      // Last 40 sensor readings for the chart
-      const { data: readings } = await supabase
-        .from("sensor_readings")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(40);
+      const [readingsResult, eventsResult, deviceResult] = await Promise.all([
+        supabase
+          .from("sensor_readings")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(40),
+        supabase
+          .from("seismic_events")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(8),
+        supabase
+          .from("devices")
+          .select("*")
+          .eq("device_id", DEVICE_ID)
+          .single(),
+      ]);
 
-      if (readings && readings.length > 0) {
-        const formatted = readings.reverse().map((r) => ({
-          time: new Date(r.created_at).toLocaleTimeString("en-US", { hour12: false }),
-          x: r.x,
-          y: r.y,
-          z: r.z,
+      // ── Device ──────────────────────────────────────────────
+      if (deviceResult.error) {
+        console.error("Device fetch error:", deviceResult.error.message);
+      } else if (deviceResult.data) {
+        setDevice(deviceResult.data);
+      }
+
+      // ── Sensor readings ─────────────────────────────────────
+      if (readingsResult.error) {
+        console.error("Sensor fetch error:", readingsResult.error.message);
+      } else if (readingsResult.data && readingsResult.data.length > 0) {
+        const sorted = [...readingsResult.data].reverse(); // oldest → newest for chart
+
+        setChartData(sorted.map((r) => ({
+          time:      new Date(r.created_at).toLocaleTimeString("en-US", { hour12: false }),
+          x:         r.x,
+          y:         r.y,
+          z:         r.z,
           intensity: r.intensity,
-        }));
-        setChartData(formatted);
+        })));
 
-        // Set latest reading
-        const last = readings[readings.length - 1];
+        const last = sorted[sorted.length - 1];
         setLatest({ x: last.x, y: last.y, z: last.z });
         setStatus(last.level);
         prevStatus.current = last.level;
         setLastUpdated(new Date(last.created_at).toLocaleTimeString("en-US", { hour12: false }));
-        setDeviceOnline(true);
       }
 
-      // Last 8 seismic events
-      const { data: events } = await supabase
-        .from("seismic_events")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(8);
-
-      if (events && events.length > 0) {
-        setEventLog(events.map((e) => ({
-          time:   e.time,
+      // ── Seismic events ──────────────────────────────────────
+      // schema has no `time` column — derive from created_at
+      if (eventsResult.error) {
+        console.error("Events fetch error:", eventsResult.error.message);
+      } else if (eventsResult.data && eventsResult.data.length > 0) {
+        setEventLog(eventsResult.data.map((e) => ({
+          time:   new Date(e.created_at).toLocaleTimeString("en-US", { hour12: false }),
           msg:    e.message,
           status: e.level,
         })));
@@ -146,7 +166,7 @@ export default function Dashboard() {
     loadInitialData();
   }, []);
 
-  // ── Real-time subscription to sensor_readings ──────────────
+  // ── Real-time: sensor_readings ─────────────────────────────
   useEffect(() => {
     const channel = supabase
       .channel("sensor_readings_live")
@@ -154,32 +174,25 @@ export default function Dashboard() {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "sensor_readings" },
         (payload) => {
-          const r          = payload.new;
-          const ts         = new Date(r.created_at).toLocaleTimeString("en-US", { hour12: false });
-          const newStatus  = r.level;
+          const r         = payload.new;
+          const ts        = new Date(r.created_at).toLocaleTimeString("en-US", { hour12: false });
+          const newStatus = r.level;
 
           setLatest({ x: r.x, y: r.y, z: r.z });
           setLastUpdated(ts);
-          setDeviceOnline(true);
           setChartData((prev) => [
             ...prev,
             { time: ts, x: r.x, y: r.y, z: r.z, intensity: r.intensity },
           ].slice(-40));
 
-          // Status change detection
           if (newStatus !== prevStatus.current) {
             setAlertTs(ts);
             setStatus(newStatus);
-
             const msg =
               newStatus === "strong" ? "Strong vibration — evacuate!" :
               newStatus === "mild"   ? "Mild vibration detected"       :
                                        "Vibration returned to normal";
-
-            setEventLog((log) => [{
-              time: ts, msg, status: newStatus,
-            }, ...log].slice(0, 8));
-
+            setEventLog((log) => [{ time: ts, msg, status: newStatus }, ...log].slice(0, 8));
             if (newStatus === "strong") playBeep();
             prevStatus.current = newStatus;
           }
@@ -190,7 +203,7 @@ export default function Dashboard() {
     return () => supabase.removeChannel(channel);
   }, []);
 
-  // ── Real-time subscription to seismic_events ──────────────
+  // ── Real-time: seismic_events ──────────────────────────────
   useEffect(() => {
     const channel = supabase
       .channel("seismic_events_live")
@@ -198,9 +211,11 @@ export default function Dashboard() {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "seismic_events" },
         (payload) => {
-          const e = payload.new;
+          const e  = payload.new;
+          // schema: no `time` column — derive from created_at
+          const ts = new Date(e.created_at).toLocaleTimeString("en-US", { hour12: false });
           setEventLog((log) => [{
-            time:   e.time,
+            time:   ts,
             msg:    e.message,
             status: e.level,
           }, ...log].slice(0, 8));
@@ -211,10 +226,29 @@ export default function Dashboard() {
     return () => supabase.removeChannel(channel);
   }, []);
 
+  // ── Real-time: devices ─────────────────────────────────────
+  useEffect(() => {
+    const channel = supabase
+      .channel("devices_live")
+      .on(
+        "postgres_changes",
+        {
+          event:  "UPDATE",
+          schema: "public",
+          table:  "devices",
+          filter: `device_id=eq.${DEVICE_ID}`,
+        },
+        (payload) => setDevice(payload.new)
+      )
+      .subscribe();
+
+    return () => supabase.removeChannel(channel);
+  }, []);
+
   // ── Uptime counter ─────────────────────────────────────────
   useEffect(() => {
-    const uptimeInterval = setInterval(() => setUptime((u) => u + 1), 1000);
-    return () => clearInterval(uptimeInterval);
+    const t = setInterval(() => setUptime((u) => u + 1), 1000);
+    return () => clearInterval(t);
   }, []);
 
   // ── Outside click for export dropdown ─────────────────────
@@ -226,9 +260,10 @@ export default function Dashboard() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  const intensity   = latest ? getIntensity(latest.x, latest.y, latest.z) : 0;
-  const accentColor = { normal: "#16a34a", mild: "#d97706", strong: "#dc2626" }[status];
-  const statusLabel = { normal: "Normal", mild: "Mild Shake", strong: "Strong Shake" }[status];
+  const deviceOnline = device?.online ?? false;
+  const intensity    = latest ? getIntensity(latest.x, latest.y, latest.z) : 0;
+  const accentColor  = { normal: "#16a34a", mild: "#d97706", strong: "#dc2626" }[status];
+  const statusLabel  = { normal: "Normal",  mild: "Mild Shake", strong: "Strong Shake" }[status];
 
   return (
     <div className="dashboard">
@@ -255,11 +290,11 @@ export default function Dashboard() {
 
       {/* ── Stat cards ── */}
       <div className="stat-row">
-        <StatCard icon={<IconSignal/>}   label="Device Status" value={deviceOnline ? "Online" : "Waiting..."}  sub="NBSC-SWDC Building S1" accent={deviceOnline ? "#2563eb" : "#94a3b8"} />
-        <StatCard icon={<IconActivity/>} label="Intensity"     value={`${intensity.toFixed(3)}g`}              sub="total acceleration"   accent={accentColor} />
-        <StatCard icon={<IconShield/>}   label="System Status" value={statusLabel}                              sub="current state"        accent={accentColor} />
-        <StatCard icon={<IconClock/>}    label="Last Updated"  value={lastUpdated}                              sub="auto every 1s"        accent="#7c3aed"  />
-        <StatCard icon={<IconTimer/>}    label="Uptime"        value={fmtUptime(uptime)}                       sub="since boot"           accent="#0891b2"  />
+        <StatCard icon={<IconSignal/>}   label="Device Status" value={deviceOnline ? "Online" : "Offline"}  sub={device?.name ?? "NBSC-SA-001"} accent={deviceOnline ? "#2563eb" : "#94a3b8"} />
+        <StatCard icon={<IconActivity/>} label="Intensity"     value={`${intensity.toFixed(3)}g`}           sub="total acceleration"            accent={accentColor} />
+        <StatCard icon={<IconShield/>}   label="System Status" value={statusLabel}                           sub="current state"                 accent={accentColor} />
+        <StatCard icon={<IconClock/>}    label="Last Updated"  value={lastUpdated}                           sub="auto every 1s"                 accent="#7c3aed" />
+        <StatCard icon={<IconTimer/>}    label="Uptime"        value={fmtUptime(uptime)}                     sub="since boot"                    accent="#0891b2" />
       </div>
 
       {/* ── Chart card ── */}
@@ -275,7 +310,7 @@ export default function Dashboard() {
             </button>
             {showExport && (
               <div className="export-dropdown">
-                <button onClick={() => { exportCSV(chartData); setShowExport(false); }}>
+                <button onClick={() => { exportCSV(chartData);  setShowExport(false); }}>
                   <IconFile /> Export as CSV
                 </button>
                 <button onClick={() => { exportJSON(chartData); setShowExport(false); }}>
@@ -315,10 +350,14 @@ export default function Dashboard() {
         <div className="panel">
           <h3 className="panel__title">Sensor Readings</h3>
           <div className="raw-grid">
-            {[["X", latest?.x ?? 0, "#3b82f6"], ["Y", latest?.y ?? 0, "#10b981"], ["Z", latest?.z ?? 0, "#f59e0b"]].map(([ax, val, col]) => (
+            {[
+              ["X", latest?.x ?? 0, "#3b82f6"],
+              ["Y", latest?.y ?? 0, "#10b981"],
+              ["Z", latest?.z ?? 0, "#f59e0b"],
+            ].map(([ax, val, col]) => (
               <div key={ax} className="raw-card" style={{ borderTop: `3px solid ${col}` }}>
                 <div className="raw-card__axis">{ax}-axis</div>
-                <div className="raw-card__val">{val.toFixed(3)}</div>
+                <div className="raw-card__val">{Number(val).toFixed(3)}</div>
                 <div className="raw-card__unit">m/s²</div>
               </div>
             ))}
@@ -366,18 +405,20 @@ export default function Dashboard() {
             <div className="device-block__header">
               <div className="device-block__icon"><IconMonitor /></div>
               <div>
-                <div className="device-block__name">NBSC-SWDC Building S1</div>
-                <div className="device-block__id">NBSC-SA-001</div>
+                <div className="device-block__name">{device?.name ?? "—"}</div>
+                <div className="device-block__id">{device?.device_id ?? DEVICE_ID}</div>
               </div>
               <span className="device-block__status">
                 <span className="device-block__dot" style={{ background: deviceOnline ? "#22c55e" : "#94a3b8" }} />
-                {deviceOnline ? "Online" : "Waiting..."}
+                {deviceOnline ? "Online" : "Offline"}
               </span>
             </div>
             <div className="device-block__meta">
-              <div><span>Location</span><strong>NBSC-SWDC</strong></div>
-              <div><span>Room</span><strong>Room 101</strong></div>
-              <div><span>Uptime</span><strong>{fmtUptime(uptime)}</strong></div>
+              <div><span>Location</span> <strong>{device?.location ?? "—"}</strong></div>
+              <div><span>Room</span>     <strong>{device?.room     ?? "—"}</strong></div>
+              <div><span>Firmware</span> <strong>{device?.firmware ?? "—"}</strong></div>
+              <div><span>Battery</span>  <strong>{device?.battery  != null ? `${device.battery}%` : "—"}</strong></div>
+              <div><span>Uptime</span>   <strong>{fmtUptime(uptime)}</strong></div>
               <div><span>Last Seen</span><strong>{lastUpdated}</strong></div>
             </div>
           </div>
